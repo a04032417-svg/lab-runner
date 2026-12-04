@@ -2,7 +2,7 @@ name: run
 on:
   workflow_dispatch:
     inputs: {depth: {default: "deep"}}
-  schedule: [{cron: "17 1 * * *"}]
+
 permissions: {contents: read, actions: read}
 concurrency: {group: run, cancel-in-progress: false}
 env: {PT_CACHE: .c, HF_HOME: /home/runner/.cache/hf, TOKENIZERS_PARALLELISM: "false", DEPTH: "${{ inputs.depth || 'deep' }}"}
