@@ -1,3 +1,3 @@
 # lab-runner
 
-Private research jobs. All code and outputs in this repository are encrypted.
+Research jobs. Outputs are moved to a private repository after each stage and expire here within a day.
