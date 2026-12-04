@@ -115,7 +115,7 @@ def main():
         RES.mkdir(parents=True, exist_ok=True)
         cs = K.open_contests(raw_out=RES / "contests_raw.json")
         if a.shards:
-            n = max(1, min(12, len(cs)))
+            n = max(1, min(24, len(cs)))
             print("shards=" + json.dumps(list(range(n))))
             print("cells=" + json.dumps([{"shard": i, "part": p} for i in range(n) for p in range(a.parts)], separators=(",", ":")))
         elif a.matrix:
@@ -153,7 +153,7 @@ def main():
         print({k: round(sum(1 for r in rows if r.get(k)) / n, 2) for k in ("hit@5", "hit@10", "hit@20", "hit@50", "combo_hit")}, "cases", len(rows))
     elif a.cmd in ("prep", "prep2"):
         from pt.pipeline import Hunt
-        cs = sorted(K.open_contests(), key=lambda c: c["patent"])
+        cs = sorted(K.open_contests(), key=lambda c: (c["expires"], c["patent"]))
         if a.shard < len(cs):
             c = cs[a.shard]
             h = Hunt(c["patent"], c["claims"][0], a.depth, out=str(RES))
@@ -169,7 +169,7 @@ def main():
             from pt import watch as W
             (RES / "watch.json").write_text(json.dumps(W.run(), indent=1, default=str))
         if a.cmd == "shard":
-            cs = sorted(K.open_contests(raw_out=RES / "contests_raw.json"), key=lambda c: c["patent"])
+            cs = sorted(K.open_contests(raw_out=RES / "contests_raw.json"), key=lambda c: (c["expires"], c["patent"]))
             if a.shard < len(cs):
                 from pt.pipeline import Hunt
                 c = cs[a.shard]

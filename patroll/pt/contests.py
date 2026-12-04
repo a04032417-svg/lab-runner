@@ -25,8 +25,7 @@ def _walk(o, path=""):
 def open_contests(raw_out=None) -> list[dict]:
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     q = {"$or": [{"isDraft": False}, {"isDraft": {"$exists": False}}], "archived": False, "startDate": {"$lte": now}, "expireDate": {"$gt": now}}
-    fields = "title,reward,startDate,expireDate,patentAssets,subjectMatter,maximumSubTotal,sponsor"
-    data = net.get(API, params={"q": json.dumps(q, separators=(",", ":")), "fields": fields}, kind="json", ttl_days=0.02)
+    data = net.get(API, params={"q": json.dumps(q, separators=(",", ":"))}, kind="json", ttl_days=0.02)
     if raw_out:
         raw_out.write_text(json.dumps(data, indent=1)[:200000])
         full = net.get(API, params={"q": json.dumps(q, separators=(",", ":"))}, kind="json", ttl_days=0.02)
@@ -50,13 +49,18 @@ def open_contests(raw_out=None) -> list[dict]:
                 pns.add(G.norm_pn("".join(x or "" for x in m.groups()[:3])))
             if re.fullmatch(r"(?:RE)?\d{6,8}", s.replace(",", "")) and "number" in path.lower():
                 pns.add(G.norm_pn("US" + s))
-        m = CLAIM_RE.search(json.dumps(c))
+        desc = re.sub(r"<[^>]+>", " ", str(c.get("description") or ""))
+        dm = re.search(r"at least claims?\s+([\d ,and]+)", desc, re.I)
+        if dm:
+            claims = {int(x) for x in re.findall(r"\d+", dm.group(1))[:3]}
+        m = CLAIM_RE.search(desc)
         if not claims and m:
             claims = {int(x) for x in re.findall(r"\d+", m.group(1))[:3]}
         for pn in sorted(pns):
             cl = sorted(claims)[:3] or ([hints[pn]] if pn in hints else [None])
             out.append({"id": c.get("_id") or c.get("id"), "title": c.get("title"), "patent": pn, "claims": cl,
-                        "reward": c.get("reward"), "expires": (c.get("expireDate") or "")[:10]})
+                        "reward": c.get("reward"), "expires": (c.get("expireDate") or "")[:10],
+                        "known_rule": re.sub(r"\s+", " ", str(c.get("knownReferences") or ""))[:600]})
     return out
 
 

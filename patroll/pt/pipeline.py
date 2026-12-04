@@ -43,6 +43,8 @@ class Hunt:
         self.deep: dict[str, dict] = {}
         self.out = pathlib.Path(out)
         self.graph = CiteGraph(self.pn)
+        self.excluded: set = set()
+        self.excluded_titles: set = set()
         self.rounds = []
         self.coef = json.loads(CALIB.read_text()) if CALIB.exists() else None
         self.deadline = time.time() + 60 * self.cfg["MIN"]
@@ -63,6 +65,8 @@ class Hunt:
         pn = c.get("pn")
         if not pn or pn == self.pn or pn.startswith(self.pn[:9]) or not self.eligible(c):
             return
+        if pn in self.excluded or (c.get("title") and c.get("title", "").lower() in self.excluded_titles):
+            return  # PATROLL rule: art cited during prosecution (and its family) is not eligible
         cur = self.cands.setdefault(pn, {"pn": pn, "title": "", "text": "", "sources": Counter(), "kind": c.get("kind", "patent")})
         for k in ("title", "published", "priority", "url", "venue"):
             if c.get(k) and not cur.get(k):
@@ -99,6 +103,10 @@ class Hunt:
             lim["syn"] = list(dict.fromkeys(x for t in lim["terms"][:3] for x in lim["synmap"][t]))[:10]
         for r in d.get("back", []) + d.get("back_family", []):
             self.graph.cite(self.pn, r["pn"])
+            self.excluded.add(r["pn"])
+            if r.get("title"):
+                self.excluded_titles.add(r["title"].lower())
+        self.excluded_titles |= {t.lower() for t in d.get("npl", [])}
         for r in d.get("fwd", []) + d.get("fwd_family", []):
             self.graph.cite(r["pn"], self.pn)
         log(f"target {self.pn} {self.dd} claim={self.claim} limitations={len(self.lims)} defs={len(defs)} cpc={d['cpc'][:4]}")
@@ -107,9 +115,16 @@ class Hunt:
     def harvest_citations(self):
         from . import sources as S
         d = self.doc
-        for key, w in (("back", 3.0), ("back_family", 2.0), ("similar", 1.5)):
-            for r in d.get(key, []):
-                self.add(r, f"cite:{key}", w * (1.5 if r.get("examiner") else 1))
+        for r in d.get("similar", []):
+            self.add(r, "cite:similar", 1.5)
+        cited = d.get("back", []) + d.get("back_family", [])
+        for r in sorted(cited, key=lambda x: not x.get("examiner"))[: self.cfg["FWD"] + 5]:
+            cd = G.fetch(r["pn"])
+            for b in (cd or {}).get("back", []) + (cd or {}).get("back_family", []):
+                self.graph.cite(r["pn"], b["pn"])
+                self.add(b, "cite:2hop", 2.0 * (1.5 if r.get("examiner") else 1))
+            for s2 in (cd or {}).get("similar", [])[:8]:
+                self.add(s2, "cite:similar2", 0.8)
         for t in d.get("npl", [])[:40]:
             for r in S.openalex(t[:200], self.cutoff(), n=3)[:1]:
                 self.add(r, "cite:npl", 2.0)
