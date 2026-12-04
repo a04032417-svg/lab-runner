@@ -1,0 +1,53 @@
+name: run
+on:
+  workflow_dispatch:
+  schedule: [{cron: "17 1 * * *"}]
+permissions: {contents: write}
+concurrency: {group: run, cancel-in-progress: false}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: {shards: "${{ steps.s.outputs.shards }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - id: s
+        env: {PT_K: "${{ secrets.PT_K }}"}
+        run: |
+          mkdir -p /tmp/w && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PT_K -in b.enc 2>/dev/null | tar xz -C /tmp/w 2>/dev/null
+          bash /tmp/w/plan.sh >> "$GITHUB_OUTPUT" 2>/dev/null || echo 'shards=[0]' >> "$GITHUB_OUTPUT"
+  work:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: {shard: "${{ fromJSON(needs.plan.outputs.shards) }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/cache@v4
+        with: {path: /home/runner/.cache/hf, key: m-v1}
+      - uses: actions/cache@v4
+        with: {path: .c, key: "c-${{ matrix.shard }}-${{ github.run_id }}", restore-keys: "c-${{ matrix.shard }}-"}
+      - env: {PT_K: "${{ secrets.PT_K }}", SHARD: "${{ matrix.shard }}", HF_HOME: /home/runner/.cache/hf}
+        run: |
+          mkdir -p /tmp/w out && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PT_K -in b.enc 2>/dev/null | tar xz -C /tmp/w 2>/dev/null
+          bash /tmp/w/go.sh > /dev/null 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        with: {name: "o-${{ matrix.shard }}", path: out, if-no-files-found: ignore}
+  save:
+    needs: work
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: out, pattern: "o-*", merge-multiple: true}
+      - run: |
+          git config user.name runner; git config user.email runner@users.noreply.github.com
+          git add out; git commit -qm "update" || exit 0
+          git pull -q --rebase && git push -q
